@@ -23,6 +23,25 @@ jobs:
           name: picolm-linux-x86_64
           path: picolm/picolm
 
+  build-linux-sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run sanitizer unit tests
+        run: |
+          cd picolm
+          SAN="-std=c11 -D_GNU_SOURCE -Wall -Wextra -Wpedantic -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -I."
+          gcc $SAN -o test_fp16 tests/test_fp16.c quant.c -lm
+          gcc $SAN -o test_quant tests/test_quant.c quant.c -lm
+          gcc $SAN -o test_tensor tests/test_tensor.c tensor.c sampler.c quant.c -lm
+          gcc $SAN -o test_parser tests/test_parser.c model.c tensor.c quant.c -lm -lpthread
+          export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1
+          export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+          ./test_fp16
+          ./test_quant
+          ./test_tensor
+          ./test_parser
+
   build-linux-arm64:
     runs-on: ubuntu-latest
     steps:
