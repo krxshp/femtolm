@@ -356,6 +356,18 @@ static int parse_gguf(model_t *m, int max_seq_len) {
     if (cfg->n_kv_heads == 0) {
         cfg->n_kv_heads = cfg->n_heads;
     }
+    if (cfg->n_heads <= 0 || cfg->n_embd <= 0 || cfg->n_kv_heads <= 0) {
+        fprintf(stderr, "GGUF model has zero heads or embedding size\n");
+        return -1;
+    }
+    if (cfg->n_layers <= 0 || cfg->n_layers > MAX_LAYERS) {
+        fprintf(stderr, "GGUF layer count %d is outside 1..%d\n", cfg->n_layers, MAX_LAYERS);
+        return -1;
+    }
+    if (cfg->n_embd % cfg->n_heads != 0) {
+        fprintf(stderr, "GGUF n_embd is not divisible by n_heads\n");
+        return -1;
+    }
     cfg->head_dim = cfg->n_embd / cfg->n_heads;
 
     /* Parse tensor info entries */
