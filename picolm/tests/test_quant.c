@@ -105,7 +105,7 @@ static void test_q4_k(void) {
     float fused = vec_dot_q4_K_f32(&blk, x, 256);
     float ref = scalar_dot(deq, x, 256);
     expect_near(fused, ref, 1e-3f, "Q4_K fused vs dequant dot");
-    /* Measured on KRISH-NODE MinGW GCC 6.3.0, 2026-12-31. */
+    /* Measured on Windows with MinGW GCC 6.3.0, 2026-12-31. */
     expect_near(fused, -4.609375f, 1e-5f, "Q4_K fused golden");
     expect_near(ref, -4.609375f, 1e-5f, "Q4_K dequant golden");
 }
@@ -124,7 +124,7 @@ static void test_q6_k(void) {
     float fused = vec_dot_q6_K_f32(&blk, x, 256);
     float ref = scalar_dot(deq, x, 256);
     expect_near(fused, ref, 1e-3f, "Q6_K fused vs dequant dot");
-    /* Measured on KRISH-NODE MinGW GCC 6.3.0, 2026-12-31. */
+    /* Measured on Windows with MinGW GCC 6.3.0, 2026-12-31. */
     expect_near(fused, -46.8828125f, 1e-5f, "Q6_K fused golden");
     expect_near(ref, -46.8828125f, 1e-5f, "Q6_K dequant golden");
 }

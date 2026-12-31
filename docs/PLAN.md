@@ -1,12 +1,11 @@
 # FemtoLM refined plan
 
 Date: 2026-12-31 (America/Toronto)
-Owner: Krish Patel
-Repo: https://github.com/krxshp/femtolm (private)
+Repo: https://github.com/krxshp/femtolm (public)
 HEAD at planning: `6d33a97240bca3be8c57b0edd8f3806af262d2ef`
 Upstream pin: `cf3f2dfca389e4f19a10dd36ce110c41ea12c899` (`RightNow-AI/picolm`, archived)
 
-This plan covers only FemtoLM. The eul project in `docs/MASTER-PLAN.md` is out of scope.
+This plan covers only FemtoLM. The high-level roadmap is in `docs/MASTER-PLAN.md`.
 
 Measured results are marked **measured**. Contributor reports and README figures are marked **unverified**.
 
@@ -14,11 +13,11 @@ Measured results are marked **measured**. Contributor reports and README figures
 
 ## 1. Goal
 
-Continue PicoLM as a small, private C11 inference engine. First earn a reproducible baseline, correctness tests, and the known bug fixes. Performance, Pi, MCU, and FPGA work wait on that evidence.
+Continue PicoLM as a small, public C11 inference engine. First earn a reproducible baseline, correctness tests, and the known bug fixes. Performance, Pi, MCU, and FPGA work wait on that evidence.
 
 North-star constraints from the kickoff:
 
-1. Keep the repo private.
+1. The repo is public. Never commit secrets or personal information.
 2. Do not post outside `krxshp/femtolm`.
 3. Do not contact upstream maintainers or contributors.
 4. Do not download large models without approval.
@@ -34,12 +33,12 @@ North-star constraints from the kickoff:
 | Item | Value |
 |---|---|
 | Default branch | `main` |
-| Origin | `https://github.com/krxshp/femtolm.git` (private: true) |
+| Origin | `https://github.com/krxshp/femtolm.git` (public) |
 | Upstream | `https://github.com/RightNow-AI/picolm.git` (push disabled) |
 | Upstream archived | yes |
 | Upstream stars / forks | 2216 / 274 (GitHub API, 2026-12-31) |
 | License | MIT, `LICENSE` and `NOTICE` present |
-| Local models | none found under `C:\farm` (`*.gguf`) |
+| Local models | none found locally (`*.gguf`) |
 | Existing issues on `krxshp/femtolm` | none |
 
 C source line counts on this tree:
@@ -58,18 +57,14 @@ C source line counts on this tree:
 
 The README claim of about 2500 lines is consistent with this count.
 
-### 2.2 KRISH-NODE host
+### 2.2 Windows build environment
 
-| Item | Measured value |
+| Item | Value |
 |---|---|
-| Hostname | KRISH-NODE |
-| Machine | Dell XPS 13 9350 |
-| CPU | Intel Core Ultra 7 258V, 8 logical CPUs |
-| RAM | 33895956480 bytes (about 31.6 GiB) |
-| OS | Windows 10.0.26300, x64 |
-| Compiler | MinGW.org GCC 6.3.0 at `C:\MinGW\bin\gcc.exe` (32-bit) |
-| Make | `C:\MinGW\bin\mingw32-make.exe` |
-| WSL / Docker / MSVC / Linux cross compiler | not used; kickoff says do not install WSL |
+| OS | Windows, x64 |
+| Compiler | MinGW.org GCC 6.3.0 (32-bit) |
+| Make | mingw32-make |
+| WSL / Docker / MSVC / Linux cross compiler | not used |
 
 ### 2.3 Untouched Windows build
 
@@ -86,7 +81,7 @@ gcc -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -Wpedantic -march=native -o picolm 
 ld.exe: cannot find -lpthread
 ```
 
-`C:\MinGW\lib` has no pthread library. `tensor.c` uses Win32 `CreateThread` under `_WIN32`, so `-lpthread` is unused on this host.
+This MinGW installation has no pthread library. `tensor.c` uses Win32 `CreateThread` under `_WIN32`, so `-lpthread` is unused on this host.
 
 Workaround used only for the baseline probe, not a committed fix:
 
@@ -110,17 +105,7 @@ The `v*` release workflow is present. Do not push version tags.
 
 ### 2.5 Raspberry Pi 5
 
-Kickoff says a Pi 5 exists. This session could not confirm a live device:
-
-| Check | Result |
-|---|---|
-| `hardware-inventory.json` | no Pi 5 entry |
-| ping `192.168.2.130` | timeout, 2/2 lost |
-| SSH `krish@192.168.2.130` | connection timed out |
-| `picrab.local` | host not found |
-| Older farm logs (2026-12-17) | mentioned `picrab` at that IP as Cortex-A76, 4 cores, 2400 MHz, likely 8 GB from branch name `rpi5-8gb` |
-
-Treat those older notes as stale. Do not SSH, copy files, or benchmark the Pi until it answers and specs are re-read from the live machine.
+No live Raspberry Pi 5 test device was confirmed when this plan was written. Do not benchmark a board until it is reachable and its specifications are read from the device.
 
 ### 2.6 Candidate small models (not downloaded yet)
 
@@ -131,7 +116,7 @@ No local GGUF files were found. Small fixtures that stay under the large-downloa
 | `tinyllamas/stories260K.gguf` | 1185376 bytes | https://huggingface.co/ggml-org/models-moved | HF card: llama.cpp CI models, not for production. ETag `270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d`. License on the HF repo is not stated. |
 | `tinyllamas/stories15M-q4_0.gguf` | 19077344 bytes | same repo | PR #35 author used this for the missing `head_count_kv` case. |
 
-TinyLlama 1.1B Q4_K_M is about 638 MB. That is a large download and needs Krish's approval.
+TinyLlama 1.1B Q4_K_M is about 638 MB. That is a large download and needs maintainer approval.
 
 `llama2.c` itself is MIT. That does not automatically license the GGUF files. Record SHA256 after any download and do not commit weights.
 
@@ -345,7 +330,7 @@ GitHub issues on `krxshp/femtolm`. Each issue is one reviewable change.
 ## 9. Approvals still needed
 
 1. TinyLlama 1.1B Q4_K_M download (about 638 MB), if we want README-scale generation tests.
-2. Raspberry Pi 5 access: current IP, power state, RAM, storage, and whether other jobs may use it.
+2. Raspberry Pi 5 access: current power state, RAM, and storage.
 3. Any public post, release, or version tag.
 
-No public launch is in this plan.
+Do not commit secrets or personal information to this public repository.
