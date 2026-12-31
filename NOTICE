@@ -1,0 +1,12 @@
+FemtoLM notices
+===============
+
+FemtoLM is an unofficial continuation of PicoLM by RightNow-AI:
+https://github.com/RightNow-AI/picolm
+
+Based on upstream commit cf3f2dfca389e4f19a10dd36ce110c41ea12c899.
+PicoLM is distributed under the MIT License:
+Copyright (c) 2025 PicoLLM Contributors
+
+The original license is retained in LICENSE. Original contributors retain
+credit for their work. This project is not endorsed by the original authors.

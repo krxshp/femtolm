@@ -1,3 +1,11 @@
+# FemtoLM
+
+FemtoLM is a private continuation of [PicoLM](https://github.com/RightNow-AI/picolm), originally created by RightNow-AI and its contributors. It is a C11 local language model inference engine for constrained hardware. It is distributed under the original MIT license (see [LICENSE](LICENSE) and [NOTICE](NOTICE)) and is not endorsed by the original authors.
+
+This project is under development. The original upstream README is preserved below; its performance and memory figures have not yet been independently reproduced here.
+
+---
+
 <p align="center">
   <img src="https://img.shields.io/badge/Language-C11-blue?style=flat-square" alt="C11">
   <img src="https://img.shields.io/badge/Binary_Size-~80KB-brightgreen?style=flat-square" alt="Binary Size">
