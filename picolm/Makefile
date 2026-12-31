@@ -1,6 +1,10 @@
 CC      = gcc
 CFLAGS  = -O2 -std=c11 -D_GNU_SOURCE -Wall -Wextra -Wpedantic
-LDFLAGS = -lm -lpthread
+LDFLAGS = -lm
+# Windows builds use Win32 threads in tensor.c. MinGW often has no libpthread.
+ifneq ($(OS),Windows_NT)
+LDFLAGS += -lpthread
+endif
 SRCS    = picolm.c model.c tensor.c quant.c tokenizer.c sampler.c grammar.c
 TARGET  = picolm
 
