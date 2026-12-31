@@ -82,6 +82,9 @@ test_fp16: tests/test_fp16.c quant.c quant.h
 test_quant: tests/test_quant.c quant.c quant.h
 	$(CC) $(CFLAGS) -I. -o $(TEST_QUANT) tests/test_quant.c quant.c -lm
 
+test_quant_avx2: tests/test_quant.c quant.c quant.h
+	$(CC) $(CFLAGS) -mavx2 -mfma -I. -o test_quant_avx2 tests/test_quant.c quant.c -lm
+
 test_tensor: tests/test_tensor.c tensor.c sampler.c quant.c tensor.h sampler.h
 	$(CC) $(CFLAGS) -I. -o $(TEST_TENSOR) tests/test_tensor.c tensor.c sampler.c quant.c -lm
 
@@ -95,6 +98,6 @@ test: test_fp16 test_quant test_tensor test_parser
 	./$(TEST_PARSER)
 
 clean:
-	rm -f $(TARGET) $(TARGET).exe $(TEST_FP16) $(TEST_FP16).exe $(TEST_QUANT) $(TEST_QUANT).exe $(TEST_TENSOR) $(TEST_TENSOR).exe $(TEST_PARSER) $(TEST_PARSER).exe *.obj *.o tests/*.o femtolm_bad_magic.gguf femtolm_trunc.gguf femtolm_trunc_counts.gguf femtolm_zero_heads.gguf femtolm_many_layers.gguf
+	rm -f $(TARGET) $(TARGET).exe $(TEST_FP16) $(TEST_FP16).exe $(TEST_QUANT) $(TEST_QUANT).exe test_quant_avx2 test_quant_avx2.exe $(TEST_TENSOR) $(TEST_TENSOR).exe $(TEST_PARSER) $(TEST_PARSER).exe *.obj *.o tests/*.o femtolm_bad_magic.gguf femtolm_trunc.gguf femtolm_trunc_counts.gguf femtolm_zero_heads.gguf femtolm_many_layers.gguf
 
-.PHONY: native static pi pi-arm32 cross-pi riscv cross-riscv debug install model test test_fp16 test_quant test_tensor test_parser clean
+.PHONY: native static pi pi-arm32 cross-pi riscv cross-riscv debug install model test test_fp16 test_quant test_quant_avx2 test_tensor test_parser clean

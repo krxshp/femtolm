@@ -15,6 +15,13 @@ jobs:
         run: cd picolm && make native
       - name: Unit tests
         run: cd picolm && make test
+      - name: AVX2 quant goldens
+        run: |
+          if grep -q avx2 /proc/cpuinfo; then
+            cd picolm && make test_quant_avx2 && ./test_quant_avx2
+          else
+            echo "Host CPU has no AVX2, skipping AVX2 goldens"
+          fi
       - name: Check binary
         run: ls -la picolm/picolm && file picolm/picolm
       - name: Upload artifact
