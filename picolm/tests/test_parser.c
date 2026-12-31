@@ -62,11 +62,78 @@ static void test_truncated_counts(void) {
     remove(path);
 }
 
+static void put_u32(unsigned char **p, unsigned int v) {
+    (*p)[0] = (unsigned char)(v);
+    (*p)[1] = (unsigned char)(v >> 8);
+    (*p)[2] = (unsigned char)(v >> 16);
+    (*p)[3] = (unsigned char)(v >> 24);
+    *p += 4;
+}
+
+static void put_u64(unsigned char **p, unsigned long long v) {
+    for (int i = 0; i < 8; i++) {
+        (*p)[i] = (unsigned char)(v >> (8 * i));
+    }
+    *p += 8;
+}
+
+static void put_str(unsigned char **p, const char *s) {
+    size_t n = strlen(s);
+    put_u64(p, (unsigned long long)n);
+    memcpy(*p, s, n);
+    *p += n;
+}
+
+static void put_kv_u32(unsigned char **p, const char *key, unsigned int v) {
+    put_str(p, key);
+    put_u32(p, 4); /* GGUF_META_UINT32 */
+    put_u32(p, v);
+}
+
+static int write_dims_gguf(const char *path, unsigned int n_embd, unsigned int n_heads,
+                           unsigned int n_layers) {
+    unsigned char buf[512];
+    unsigned char *p = buf;
+    memset(buf, 0, sizeof(buf));
+    buf[0] = 'G'; buf[1] = 'G'; buf[2] = 'U'; buf[3] = 'F';
+    p = buf + 4;
+    put_u32(&p, 3);
+    put_u64(&p, 0); /* n_tensors */
+    put_u64(&p, 4); /* n_metadata */
+    put_kv_u32(&p, "llama.embedding_length", n_embd);
+    put_kv_u32(&p, "llama.attention.head_count", n_heads);
+    put_kv_u32(&p, "llama.block_count", n_layers);
+    put_kv_u32(&p, "llama.feed_forward_length", 32);
+    size_t used = (size_t)(p - buf);
+    size_t padded = (used + 31u) & ~31u;
+    return write_file(path, buf, padded);
+}
+
+static void test_zero_heads(void) {
+    const char *path = "femtolm_zero_heads.gguf";
+    expect_true(write_dims_gguf(path, 64, 0, 2) == 0, "write zero heads");
+    model_t m;
+    int rc = model_load(&m, path, 0);
+    expect_true(rc != 0, "zero heads fail");
+    remove(path);
+}
+
+static void test_too_many_layers(void) {
+    const char *path = "femtolm_many_layers.gguf";
+    expect_true(write_dims_gguf(path, 64, 8, 65) == 0, "write too many layers");
+    model_t m;
+    int rc = model_load(&m, path, 0);
+    expect_true(rc != 0, "too many layers fail");
+    remove(path);
+}
+
 int main(void) {
     test_missing_file();
     test_bad_magic();
     test_truncated_header();
     test_truncated_counts();
+    test_zero_heads();
+    test_too_many_layers();
     if (g_fails) {
         fprintf(stderr, "%d parser tests failed\n", g_fails);
         return 1;
