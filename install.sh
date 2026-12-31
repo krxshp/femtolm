@@ -187,62 +187,13 @@ if [ -x "$PICOLM" ] && [ -f "$MODEL_PATH" ]; then
     echo ""
 fi
 
-# ---- Step 8: Generate PicoClaw config ----
-info "Generating PicoClaw config..."
-mkdir -p "$PICOCLAW_CONFIG_DIR"
-
+# ---- Step 8: Do not write a PicoClaw picolm provider ----
+# PicoClaw currently has no picolm provider. See README and upstream PicoLM PR 36
+# by Ajay KP (ajaykr0905). Do not contact PicoClaw maintainers from this repo.
 PICOCLAW_CFG="$PICOCLAW_CONFIG_DIR/config.json"
-
-if [ -f "$PICOCLAW_CFG" ]; then
-    warn "PicoClaw config already exists: $PICOCLAW_CFG"
-    warn "To use PicoLLM, ensure your providers section includes:"
-    echo ""
-    cat <<EOF
-  "picolm": {
-    "binary": "$INSTALL_DIR/bin/picolm",
-    "model": "$MODEL_PATH",
-    "max_tokens": 256,
-    "threads": $THREADS,
-    "template": "chatml"
-  }
-EOF
-else
-    cat > "$PICOCLAW_CFG" <<EOF
-{
-  "agents": {
-    "defaults": {
-      "provider": "picolm",
-      "model": "picolm-local",
-      "workspace": "$PICOCLAW_CONFIG_DIR/workspace",
-      "restrict_to_workspace": true,
-      "max_tokens": 256,
-      "temperature": 0.7,
-      "max_tool_iterations": 5
-    }
-  },
-  "providers": {
-    "picolm": {
-      "binary": "$INSTALL_DIR/bin/picolm",
-      "model": "$MODEL_PATH",
-      "max_tokens": 256,
-      "threads": $THREADS,
-      "template": "chatml"
-    }
-  },
-  "channels": {
-    "telegram": {
-      "enabled": false,
-      "token": ""
-    }
-  },
-  "gateway": {
-    "host": "0.0.0.0",
-    "port": 18790
-  }
-}
-EOF
-    info "Created: $PICOCLAW_CFG"
-fi
+warn "Skipping PicoClaw config generation."
+warn "PicoClaw has no picolm provider, so this installer will not write $PICOCLAW_CFG."
+warn "Run picolm directly: $INSTALL_DIR/bin/picolm $MODEL_PATH -p \"Hello\" -n 50"
 
 # ---- Step 9: Add to PATH ----
 PROFILE_FILE="$HOME/.bashrc"
@@ -263,7 +214,6 @@ echo "============================================"
 echo ""
 echo "  Binary:  $INSTALL_DIR/bin/picolm"
 echo "  Model:   $MODEL_PATH"
-echo "  Config:  $PICOCLAW_CFG"
 echo "  Threads: $THREADS"
 echo ""
 echo "  To activate PATH now (or open a new terminal):"
@@ -272,14 +222,8 @@ echo ""
 echo "  Quick test (PicoLLM direct):"
 echo "    picolm $MODEL_PATH -p \"Hello\" -n 50 -j $THREADS"
 echo ""
-echo "  Chat with PicoClaw agent:"
-echo "    picoclaw agent -m \"What is the meaning of life?\""
+echo "  PicoClaw is not configured by this installer."
+echo "  Current PicoClaw releases have no picolm provider."
 echo ""
-echo "  Interactive chat:"
-echo "    picoclaw agent"
-echo ""
-echo "  Start Telegram/Discord gateway:"
-echo "    picoclaw gateway"
-echo ""
-echo "  Memory usage: ~45 MB (PicoLLM) + ~10 MB (PicoClaw) + model on disk via mmap"
+echo "  Memory usage: ~45 MB (PicoLLM) + model on disk via mmap"
 echo ""
