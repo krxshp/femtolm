@@ -40,44 +40,60 @@ typedef struct {
     const uint8_t *data;
     size_t pos;
     size_t size;
+    int error;
 } reader_t;
 
+static int reader_need(reader_t *r, size_t n) {
+    if (r->error) return 0;
+    if (n > r->size || r->pos > r->size - n) {
+        r->error = 1;
+        return 0;
+    }
+    return 1;
+}
+
 static uint8_t read_u8(reader_t *r) {
+    if (!reader_need(r, 1)) return 0;
     uint8_t v = r->data[r->pos];
     r->pos += 1;
     return v;
 }
 
 static uint16_t read_u16(reader_t *r) {
-    uint16_t v;
+    uint16_t v = 0;
+    if (!reader_need(r, 2)) return 0;
     memcpy(&v, r->data + r->pos, 2);
     r->pos += 2;
     return v;
 }
 
 static uint32_t read_u32(reader_t *r) {
-    uint32_t v;
+    uint32_t v = 0;
+    if (!reader_need(r, 4)) return 0;
     memcpy(&v, r->data + r->pos, 4);
     r->pos += 4;
     return v;
 }
 
 static int32_t read_i32(reader_t *r) {
-    int32_t v;
+    int32_t v = 0;
+    if (!reader_need(r, 4)) return 0;
     memcpy(&v, r->data + r->pos, 4);
     r->pos += 4;
     return v;
 }
 
 static uint64_t read_u64(reader_t *r) {
-    uint64_t v;
+    uint64_t v = 0;
+    if (!reader_need(r, 8)) return 0;
     memcpy(&v, r->data + r->pos, 8);
     r->pos += 8;
     return v;
 }
 
 static float read_f32(reader_t *r) {
-    float v;
+    float v = 0.0f;
+    if (!reader_need(r, 4)) return 0.0f;
     memcpy(&v, r->data + r->pos, 4);
     r->pos += 4;
     return v;
@@ -87,9 +103,17 @@ typedef struct { const char *str; uint64_t len; } gguf_str_t;
 
 static gguf_str_t read_gguf_string(reader_t *r) {
     gguf_str_t s;
+    s.len = 0;
+    s.str = "";
     s.len = read_u64(r);
+    if (r->error) return s;
+    if (s.len > (uint64_t)(r->size - r->pos)) {
+        r->error = 1;
+        s.len = 0;
+        return s;
+    }
     s.str = (const char *)(r->data + r->pos);
-    r->pos += s.len;
+    r->pos += (size_t)s.len;
     return s;
 }
 
@@ -110,7 +134,11 @@ static uint64_t skip_meta_value(reader_t *r, uint32_t vtype, int *is_numeric) {
         case GGUF_META_UINT64:  return read_u64(r);
         case GGUF_META_INT64:   return read_u64(r);
         case GGUF_META_FLOAT32: { read_f32(r); *is_numeric = 0; return 0; }
-        case GGUF_META_FLOAT64: { r->pos += 8; *is_numeric = 0; return 0; }
+        case GGUF_META_FLOAT64: {
+            if (reader_need(r, 8)) r->pos += 8;
+            *is_numeric = 0;
+            return 0;
+        }
         case GGUF_META_BOOL:    return read_u8(r);
         case GGUF_META_STRING:  { read_gguf_string(r); *is_numeric = 0; return 0; }
         case GGUF_META_ARRAY: {
@@ -118,14 +146,20 @@ static uint64_t skip_meta_value(reader_t *r, uint32_t vtype, int *is_numeric) {
             uint32_t arr_type = read_u32(r);
             uint64_t arr_len  = read_u64(r);
             int dummy;
+            if (arr_len > 1000000ull) {
+                r->error = 1;
+                return 0;
+            }
             for (uint64_t i = 0; i < arr_len; i++) {
                 skip_meta_value(r, arr_type, &dummy);
+                if (r->error) break;
             }
             return 0;
         }
         default:
             fprintf(stderr, "Unknown GGUF metadata type: %u\n", vtype);
-            exit(1);
+            r->error = 1;
+            return 0;
     }
 }
 
@@ -203,7 +237,11 @@ static void munmap_file(model_t *m) {
 /* ---- GGUF Parser ---- */
 
 static int parse_gguf(model_t *m, int max_seq_len) {
-    reader_t r = { .data = (const uint8_t *)m->mmap_addr, .pos = 0, .size = m->mmap_size };
+    reader_t r = { .data = (const uint8_t *)m->mmap_addr, .pos = 0, .size = m->mmap_size, .error = 0 };
+    if (r.size < 24) {
+        fprintf(stderr, "GGUF file is truncated\n");
+        return -1;
+    }
     model_config_t *cfg = &m->config;
 
     uint32_t magic = read_u32(&r);
@@ -220,6 +258,14 @@ static int parse_gguf(model_t *m, int max_seq_len) {
 
     uint64_t n_tensors  = read_u64(&r);
     uint64_t n_metadata = read_u64(&r);
+    if (r.error) {
+        fprintf(stderr, "GGUF header is truncated\n");
+        return -1;
+    }
+    if (n_tensors > 100000ull || n_metadata > 100000ull) {
+        fprintf(stderr, "GGUF counts are too large\n");
+        return -1;
+    }
 
     cfg->alignment = 32;
     cfg->rope_freq_base = 10000.0f;
@@ -229,6 +275,7 @@ static int parse_gguf(model_t *m, int max_seq_len) {
     m->tok_eos_id = 2;
 
     for (uint64_t i = 0; i < n_metadata; i++) {
+        if (r.error) break;
         gguf_str_t key = read_gguf_string(&r);
         uint32_t vtype = read_u32(&r);
 
@@ -264,11 +311,16 @@ static int parse_gguf(model_t *m, int max_seq_len) {
             } else {
                 uint32_t arr_type = read_u32(&r);
                 uint64_t arr_len  = read_u64(&r);
-                m->tok_tokens_data = r.data + r.pos;
-                m->tok_n_tokens = arr_len;
-                int dummy;
-                for (uint64_t j = 0; j < arr_len; j++) {
-                    skip_meta_value(&r, arr_type, &dummy);
+                if (arr_len > 1000000ull) {
+                    r.error = 1;
+                } else {
+                    m->tok_tokens_data = r.data + r.pos;
+                    m->tok_n_tokens = arr_len;
+                    int dummy;
+                    for (uint64_t j = 0; j < arr_len; j++) {
+                        skip_meta_value(&r, arr_type, &dummy);
+                        if (r.error) break;
+                    }
                 }
             }
         } else if (str_eq(key, "tokenizer.ggml.scores")) {
@@ -278,13 +330,23 @@ static int parse_gguf(model_t *m, int max_seq_len) {
                 uint32_t arr_type = read_u32(&r);
                 uint64_t arr_len  = read_u64(&r);
                 (void)arr_type;
-                m->tok_scores_data = r.data + r.pos;
-                m->tok_n_scores = arr_len;
-                r.pos += arr_len * 4;
+                if (arr_len > (uint64_t)((r.size - r.pos) / 4)) {
+                    r.error = 1;
+                } else {
+                    m->tok_scores_data = r.data + r.pos;
+                    m->tok_n_scores = arr_len;
+                    r.pos += (size_t)(arr_len * 4);
+                }
             }
         } else {
             int dummy; skip_meta_value(&r, vtype, &dummy);
         }
+        if (r.error) break;
+    }
+
+    if (r.error) {
+        fprintf(stderr, "GGUF metadata is truncated or invalid\n");
+        return -1;
     }
 
     if (max_seq_len > 0 && max_seq_len < cfg->max_seq_len) {
@@ -305,27 +367,60 @@ static int parse_gguf(model_t *m, int max_seq_len) {
         uint64_t   offset;
     } tensor_info_t;
 
-    tensor_info_t *tinfos = (tensor_info_t *)malloc(n_tensors * sizeof(tensor_info_t));
-    if (!tinfos) { fprintf(stderr, "OOM allocating tensor info\n"); return -1; }
+    tensor_info_t *tinfos = NULL;
+    if (n_tensors > 0) {
+        tinfos = (tensor_info_t *)malloc((size_t)n_tensors * sizeof(tensor_info_t));
+        if (!tinfos) { fprintf(stderr, "OOM allocating tensor info\n"); return -1; }
+    }
 
     for (uint64_t i = 0; i < n_tensors; i++) {
         tinfos[i].name   = read_gguf_string(&r);
         tinfos[i].n_dims = read_u32(&r);
+        if (tinfos[i].n_dims > 4) {
+            fprintf(stderr, "GGUF tensor has too many dimensions\n");
+            free(tinfos);
+            return -1;
+        }
         for (uint32_t d = 0; d < tinfos[i].n_dims; d++) {
             tinfos[i].dims[d] = read_u64(&r);
         }
         tinfos[i].type   = read_u32(&r);
         tinfos[i].offset = read_u64(&r);
+        if (r.error) {
+            fprintf(stderr, "GGUF tensor info is truncated\n");
+            free(tinfos);
+            return -1;
+        }
     }
 
+    if (cfg->alignment <= 0 || (cfg->alignment & (cfg->alignment - 1)) != 0) {
+        fprintf(stderr, "GGUF alignment is invalid\n");
+        free(tinfos);
+        return -1;
+    }
     size_t alignment = (size_t)cfg->alignment;
+    if (r.pos > SIZE_MAX - (alignment - 1)) {
+        fprintf(stderr, "GGUF tensor data offset overflows\n");
+        free(tinfos);
+        return -1;
+    }
     size_t tensor_data_base = (r.pos + alignment - 1) & ~(alignment - 1);
+    if (tensor_data_base > r.size) {
+        fprintf(stderr, "GGUF tensor data starts past the end of the file\n");
+        free(tinfos);
+        return -1;
+    }
 
     model_weights_t *w = &m->weights;
     memset(w, 0, sizeof(*w));
 
     for (uint64_t i = 0; i < n_tensors; i++) {
-        const void *ptr = (const uint8_t *)m->mmap_addr + tensor_data_base + tinfos[i].offset;
+        if (tinfos[i].offset > (uint64_t)(r.size - tensor_data_base)) {
+            fprintf(stderr, "GGUF tensor offset is past the end of the file\n");
+            free(tinfos);
+            return -1;
+        }
+        const void *ptr = (const uint8_t *)m->mmap_addr + tensor_data_base + (size_t)tinfos[i].offset;
         gguf_type_t qtype = (gguf_type_t)tinfos[i].type;
 
         if (str_eq(tinfos[i].name, "token_embd.weight")) {
@@ -543,7 +638,10 @@ int model_load(model_t *m, const char *path, int max_seq_len) {
     memset(m, 0, sizeof(*m));
 
     if (mmap_file(m, path) != 0) return -1;
-    if (parse_gguf(m, max_seq_len) != 0) return -1;
+    if (parse_gguf(m, max_seq_len) != 0) {
+        munmap_file(m);
+        return -1;
+    }
     if (allocate_run_state(m) != 0) return -1;
 
     return 0;
