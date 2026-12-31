@@ -369,6 +369,10 @@ static int parse_gguf(model_t *m, int max_seq_len) {
         return -1;
     }
     cfg->head_dim = cfg->n_embd / cfg->n_heads;
+    if (cfg->head_dim <= 0 || cfg->head_dim > 256) {
+        fprintf(stderr, "GGUF head_dim %d is outside 1..256\n", cfg->head_dim);
+        return -1;
+    }
 
     /* Parse tensor info entries */
     typedef struct {
