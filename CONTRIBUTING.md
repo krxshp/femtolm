@@ -2,6 +2,15 @@
 
 Thanks for your interest in PicoLLM! This project is intentionally small (~2,500 lines of C) and we want to keep it that way.
 
+## Branches
+
+Long-lived branches are `main`, `beta`, and `dev`. `main` is the default branch.
+
+- Feature branches start from `dev` and open pull requests into `dev`.
+- `dev` is promoted to `beta` by pull request.
+- `beta` is promoted to `main` by pull request.
+- `main`, `beta`, and `dev` are protected. Changes land through pull requests, and force pushes and deletion are blocked.
+
 ## Ground Rules
 
 1. **Zero dependencies.** Only libc, libm, libpthread. No external libraries.
