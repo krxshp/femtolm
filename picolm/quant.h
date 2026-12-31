@@ -30,6 +30,11 @@ static inline float hsum_sse(__m128 v) {
 }
 #endif
 
+/* AVX2 kernels call hsum_sse, so they require the SSE2 helpers above. */
+#if defined(PICOLM_SSE2) && defined(__AVX2__) && defined(__FMA__) && !defined(PICOLM_NEON)
+#define PICOLM_AVX2 1
+#endif
+
 /* GGUF tensor data types */
 typedef enum {
     GGUF_TYPE_F32   = 0,
