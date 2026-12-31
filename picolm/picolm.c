@@ -158,22 +158,36 @@ int main(int argc, char **argv) {
         fprintf(stderr, "JSON grammar mode enabled\n");
     }
 
-    /* Try to load KV cache (skip prefill for cached prompt) */
-    int cache_pos = 0;
-    if (cache_file) {
-        cache_pos = kvcache_load(&model, cache_file);
-    }
-
     /* Encode prompt */
     int max_prompt_tokens = (int)strlen(prompt) + 3;
     int *prompt_tokens = (int *)malloc((size_t)max_prompt_tokens * sizeof(int));
     int n_prompt = tokenizer_encode(&tokenizer, prompt, prompt_tokens, max_prompt_tokens, 1);
 
-    /* If cache covers part of the prompt, skip those positions */
+    /* Load KV cache only when the saved prompt prefix matches. */
+    int cache_pos = 0;
     int start_pos = 0;
-    if (cache_pos > 0 && cache_pos <= n_prompt) {
-        start_pos = cache_pos;
-        fprintf(stderr, "Skipping %d cached prompt tokens\n", start_pos);
+    if (cache_file) {
+        int *cached_tokens = (int *)malloc((size_t)model.config.max_seq_len * sizeof(int));
+        if (cached_tokens) {
+            cache_pos = kvcache_load(&model, cache_file, cached_tokens, model.config.max_seq_len);
+            if (cache_pos > 0 && cache_pos <= n_prompt) {
+                int match = 1;
+                for (int i = 0; i < cache_pos; i++) {
+                    if (cached_tokens[i] != prompt_tokens[i]) {
+                        match = 0;
+                        break;
+                    }
+                }
+                if (match) {
+                    start_pos = cache_pos;
+                    fprintf(stderr, "Skipping %d cached prompt tokens\n", start_pos);
+                } else {
+                    fprintf(stderr, "KV cache prompt mismatch, ignoring %s\n", cache_file);
+                    cache_pos = 0;
+                }
+            }
+            free(cached_tokens);
+        }
     }
 
     fprintf(stderr, "Prompt: %d tokens, generating up to %d (temp=%.2f, top_p=%.2f, threads=%d)\n",
@@ -233,7 +247,7 @@ int main(int argc, char **argv) {
 
     /* Save KV cache if requested (save the full prompt state) */
     if (cache_file && n_prompt > 0) {
-        kvcache_save(&model, cache_file, n_prompt);
+        kvcache_save(&model, cache_file, n_prompt, prompt_tokens);
     }
 
     /* Stats */

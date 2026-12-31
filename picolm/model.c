@@ -843,12 +843,12 @@ void model_free(model_t *m) {
  *   [N bytes] val_cache FP16 data (same size)
  * ================================================================ */
 
-int kvcache_save(const model_t *m, const char *path, int n_pos) {
+int kvcache_save(const model_t *m, const char *path, int n_pos, const int *tokens) {
     const model_config_t *c = &m->config;
     int kv_dim = c->n_kv_heads * c->head_dim;
     int seq_len = c->max_seq_len;
 
-    if (n_pos <= 0 || n_pos > seq_len) return -1;
+    if (n_pos <= 0 || n_pos > seq_len || !tokens) return -1;
 
     FILE *f = fopen(path, "wb");
     if (!f) {
@@ -856,13 +856,18 @@ int kvcache_save(const model_t *m, const char *path, int n_pos) {
         return -1;
     }
 
-    uint32_t header[4] = {
+    uint32_t header[5] = {
         KVCACHE_MAGIC,
+        KVCACHE_VERSION,
         (uint32_t)n_pos,
         (uint32_t)c->n_layers,
         (uint32_t)kv_dim
     };
-    fwrite(header, sizeof(uint32_t), 4, f);
+    fwrite(header, sizeof(uint32_t), 5, f);
+    for (int i = 0; i < n_pos; i++) {
+        int32_t tok = (int32_t)tokens[i];
+        fwrite(&tok, sizeof(int32_t), 1, f);
+    }
 
     /* Write KV cache for each layer, only the first n_pos positions */
     size_t row_size = (size_t)kv_dim * sizeof(uint16_t);
@@ -884,7 +889,7 @@ int kvcache_save(const model_t *m, const char *path, int n_pos) {
     return 0;
 }
 
-int kvcache_load(model_t *m, const char *path) {
+int kvcache_load(model_t *m, const char *path, int *tokens, int token_cap) {
     const model_config_t *c = &m->config;
     int kv_dim = c->n_kv_heads * c->head_dim;
     int seq_len = c->max_seq_len;
@@ -892,21 +897,21 @@ int kvcache_load(model_t *m, const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
 
-    uint32_t header[4];
-    if (fread(header, sizeof(uint32_t), 4, f) != 4) {
+    uint32_t header[5];
+    if (fread(header, sizeof(uint32_t), 5, f) != 5) {
         fclose(f);
         return 0;
     }
 
-    if (header[0] != KVCACHE_MAGIC) {
-        fprintf(stderr, "kvcache_load: invalid magic\n");
+    if (header[0] != KVCACHE_MAGIC || header[1] != KVCACHE_VERSION) {
+        fprintf(stderr, "kvcache_load: invalid magic or version\n");
         fclose(f);
         return 0;
     }
 
-    int n_pos = (int)header[1];
-    int file_layers = (int)header[2];
-    int file_kv_dim = (int)header[3];
+    int n_pos = (int)header[2];
+    int file_layers = (int)header[3];
+    int file_kv_dim = (int)header[4];
 
     if (file_layers != c->n_layers || file_kv_dim != kv_dim) {
         fprintf(stderr, "kvcache_load: model mismatch (layers=%d/%d, kv_dim=%d/%d)\n",
@@ -914,11 +919,24 @@ int kvcache_load(model_t *m, const char *path) {
         fclose(f);
         return 0;
     }
-    if (n_pos > seq_len) {
+    if (n_pos <= 0 || n_pos > seq_len) {
         fprintf(stderr, "kvcache_load: cached %d positions exceeds max_seq_len %d\n",
                 n_pos, seq_len);
         fclose(f);
         return 0;
+    }
+    if (!tokens || n_pos > token_cap) {
+        fprintf(stderr, "kvcache_load: token buffer is too small\n");
+        fclose(f);
+        return 0;
+    }
+    for (int i = 0; i < n_pos; i++) {
+        int32_t tok = 0;
+        if (fread(&tok, sizeof(int32_t), 1, f) != 1) {
+            fclose(f);
+            return 0;
+        }
+        tokens[i] = (int)tok;
     }
 
     size_t row_size = (size_t)kv_dim * sizeof(uint16_t);
