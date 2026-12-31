@@ -75,6 +75,7 @@ model:
 TEST_FP16 = test_fp16
 TEST_QUANT = test_quant
 TEST_TENSOR = test_tensor
+TEST_PARSER = test_parser
 test_fp16: tests/test_fp16.c quant.c quant.h
 	$(CC) $(CFLAGS) -I. -o $(TEST_FP16) tests/test_fp16.c quant.c -lm
 
@@ -84,12 +85,16 @@ test_quant: tests/test_quant.c quant.c quant.h
 test_tensor: tests/test_tensor.c tensor.c sampler.c quant.c tensor.h sampler.h
 	$(CC) $(CFLAGS) -I. -o $(TEST_TENSOR) tests/test_tensor.c tensor.c sampler.c quant.c -lm
 
-test: test_fp16 test_quant test_tensor
+test_parser: tests/test_parser.c model.c tensor.c quant.c model.h
+	$(CC) $(CFLAGS) -I. -o $(TEST_PARSER) tests/test_parser.c model.c tensor.c quant.c $(LDFLAGS)
+
+test: test_fp16 test_quant test_tensor test_parser
 	./$(TEST_FP16)
 	./$(TEST_QUANT)
 	./$(TEST_TENSOR)
+	./$(TEST_PARSER)
 
 clean:
-	rm -f $(TARGET) $(TARGET).exe $(TEST_FP16) $(TEST_FP16).exe $(TEST_QUANT) $(TEST_QUANT).exe $(TEST_TENSOR) $(TEST_TENSOR).exe *.obj *.o tests/*.o
+	rm -f $(TARGET) $(TARGET).exe $(TEST_FP16) $(TEST_FP16).exe $(TEST_QUANT) $(TEST_QUANT).exe $(TEST_TENSOR) $(TEST_TENSOR).exe $(TEST_PARSER) $(TEST_PARSER).exe *.obj *.o tests/*.o femtolm_bad_magic.gguf
 
-.PHONY: native static pi pi-arm32 cross-pi riscv cross-riscv debug install model test test_fp16 test_quant test_tensor clean
+.PHONY: native static pi pi-arm32 cross-pi riscv cross-riscv debug install model test test_fp16 test_quant test_tensor test_parser clean
