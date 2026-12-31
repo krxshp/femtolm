@@ -13,6 +13,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build (native x86-64)
         run: cd picolm && make native
+      - name: Unit tests
+        run: cd picolm && make test
       - name: Check binary
         run: ls -la picolm/picolm && file picolm/picolm
       - name: Upload artifact
