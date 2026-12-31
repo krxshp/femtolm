@@ -71,7 +71,15 @@ model:
 		echo "Model already exists at $(MODEL_DIR)/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf"; \
 	fi
 
-clean:
-	rm -f $(TARGET) $(TARGET).exe *.obj *.o
+# --- Unit tests ---
+TEST_FP16 = test_fp16
+test_fp16: tests/test_fp16.c quant.c quant.h
+	$(CC) $(CFLAGS) -I. -o $(TEST_FP16) tests/test_fp16.c quant.c -lm
 
-.PHONY: native static pi pi-arm32 cross-pi riscv cross-riscv debug install model clean
+test: test_fp16
+	./$(TEST_FP16)
+
+clean:
+	rm -f $(TARGET) $(TARGET).exe $(TEST_FP16) $(TEST_FP16).exe *.obj *.o tests/*.o
+
+.PHONY: native static pi pi-arm32 cross-pi riscv cross-riscv debug install model test test_fp16 clean
