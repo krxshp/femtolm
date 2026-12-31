@@ -117,10 +117,14 @@ cd ../picoclaw && make deps && make build
 }
 ```
 
+This `picolm` provider block is not a working PicoClaw setup. On 2026-12-31 the latest PicoClaw release was still `v0.3.1`, `gh search code picolm --repo sipeed/picoclaw` returned no hits, and [sipeed/picoclaw#499](https://github.com/sipeed/picoclaw/pull/499) is closed without a merge. Current PicoClaw docs describe `model_list` providers and do not list `picolm`. The exact PicoClaw v0.3.1 error text reported in upstream PicoLM PR 36 was not re-run here. Credit Ajay KP (`ajaykr0905`) for that upstream report.
+
 ```bash
 # 5. Chat — fully offline!
 picoclaw agent -m "What is photosynthesis?"
 ```
+
+Do not treat step 5 as working. PicoClaw does not currently load the `picolm` provider shown above. Run `picolm` directly until a real PicoClaw integration exists.
 
 ### Or install everything in one line
 
@@ -218,7 +222,7 @@ This will:
 3. Build PicoLM with optimal SIMD flags for your CPU
 4. Download TinyLlama 1.1B Q4_K_M (638 MB)
 5. Run a quick test
-6. Generate PicoClaw config
+6. Skip writing a PicoClaw `picolm` provider config, because that provider is not present
 7. Add `picolm` to your PATH
 
 ### Build from source
