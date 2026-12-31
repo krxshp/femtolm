@@ -8,8 +8,9 @@
 #define GGUF_MAGIC 0x46554747
 #define MAX_LAYERS 64
 
-/* Magic for KV cache files */
-#define KVCACHE_MAGIC 0x4B564350  /* "KVCP" */
+/* Magic for KV cache files. Version 2 stores the prompt token prefix. */
+#define KVCACHE_MAGIC 0x4B564332  /* "KVC2" */
+#define KVCACHE_VERSION 2
 
 /* ---- Configuration ---- */
 
@@ -136,11 +137,13 @@ void model_free(model_t *m);
 /* ---- KV cache persistence ---- */
 
 /* Save KV cache state for positions [0, n_pos) to a file.
+ * tokens must hold the n_pos prompt token ids for that prefix.
  * Returns 0 on success. */
-int kvcache_save(const model_t *m, const char *path, int n_pos);
+int kvcache_save(const model_t *m, const char *path, int n_pos, const int *tokens);
 
-/* Load KV cache state from a file. Returns the number of positions
- * loaded (0 on failure). Caller should start generation from this position. */
-int kvcache_load(model_t *m, const char *path);
+/* Load KV cache state from a file. tokens receives the cached prompt prefix.
+ * Returns the number of positions loaded (0 on failure).
+ * Caller should reuse the cache only when those tokens match the current prompt. */
+int kvcache_load(model_t *m, const char *path, int *tokens, int token_cap);
 
 #endif /* MODEL_H */
