@@ -1,683 +1,195 @@
 # FemtoLM
 
-FemtoLM is a private continuation of [PicoLM](https://github.com/RightNow-AI/picolm), originally created by RightNow-AI and its contributors. It is a C11 local language model inference engine for constrained hardware. It is distributed under the original MIT license (see [LICENSE](LICENSE) and [NOTICE](NOTICE)) and is not endorsed by the original authors.
+FemtoLM is a compact, self-contained inference engine that runs language models locally on CPUs, from desktop machines to single-board computers. It is written in portable C11, builds into a single executable with no external libraries, and loads LLaMA-style models stored as GGUF files.
 
-This project is under development. The original upstream README is preserved below; its performance and memory figures have not yet been independently reproduced here.
-
----
+FemtoLM revives active development of this engine with a focus on correctness, safe model loading, and portable performance on memory-constrained hardware. After downloading a model, everything runs offline.
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Language-C11-blue?style=flat-square" alt="C11">
-  <img src="https://img.shields.io/badge/Binary_Size-~80KB-brightgreen?style=flat-square" alt="Binary Size">
-  <img src="https://img.shields.io/badge/Runtime_RAM-45MB-orange?style=flat-square" alt="RAM">
-  <img src="https://img.shields.io/badge/Dependencies-Zero-success?style=flat-square" alt="Zero Dependencies">
-  <img src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square" alt="MIT License">
+  <img src="docs/assets/femtolm-architecture.svg" alt="FemtoLM architecture: an agent or shell script sends a prompt to the CLI, which runs a memory-mapped GGUF model and returns generated text" width="100%">
 </p>
 
-<h1 align="center">PicoLM</h1>
+The diagram is also available as a [PNG](docs/assets/femtolm-architecture.png) and an [editable Excalidraw file](docs/assets/femtolm-architecture.excalidraw).
 
-<p align="center">
-  <strong>Run a 1-billion parameter LLM on a $10 board with 256MB RAM.</strong><br>
-  Pure C. Zero dependencies. One binary. No Python. No cloud.
-</p>
+[What's new](#whats-new-vs-picolm) | [Get started](#get-started) | [Usage](#usage) | [Goals](#goals) | [Roadmap](#roadmap) | [Contributing](#contributing)
 
-<p align="center">
-  <code>echo "Explain gravity" | ./picolm model.gguf -n 100 -j 4</code>
-</p>
+## What's new vs PicoLM
 
----
+The following changes have been merged into FemtoLM.
 
-## The Perfect Match: PicoLM + PicoClaw
+| Area | PicoLM | FemtoLM |
+| --- | --- | --- |
+| Malformed models | The GGUF reader could read past the end of a truncated file. | The reader checks remaining bytes, limits metadata counts, and returns an error for truncated or out-of-range data ([#32](https://github.com/krxshp/femtolm/pull/32)). |
+| Model validation | Invalid dimensions could cause division by zero, unbounded loops, or stack corruption. | The loader rejects models with zero attention heads, too many layers, or attention head dimensions above 256 ([#35](https://github.com/krxshp/femtolm/pull/35), [#41](https://github.com/krxshp/femtolm/pull/41)). |
+| Model compatibility | GGUF files without `head_count_kv` loaded with zero key/value heads. | If that field is missing, the number of key/value heads defaults to the number of attention heads ([#30](https://github.com/krxshp/femtolm/pull/30)). |
+| Token limits | `-n N` could generate N + 1 tokens. | Generation stops after at most N tokens ([#29](https://github.com/krxshp/femtolm/pull/29)). |
+| Prompt caching | A cache hit could skip the last prompt token, and a cache saved for a different prompt could be reused. | The last prompt token is processed again on a cache hit, and a saved cache is reused only when its prompt prefix matches. Older cache files are ignored ([#31](https://github.com/krxshp/femtolm/pull/31), [#39](https://github.com/krxshp/femtolm/pull/39)). |
+| x86 kernels | Fused Q4_K and Q6_K dot products used scalar code on x86. | These kernels use AVX2 and FMA when the build targets a CPU with those instructions, and are checked against reference values ([#34](https://github.com/krxshp/femtolm/pull/34), [#36](https://github.com/krxshp/femtolm/pull/36)). |
+| Windows builds | The Makefile linked against libpthread even on MinGW, where that library is often unavailable. | Windows MinGW builds link without libpthread and use native Win32 threads ([#23](https://github.com/krxshp/femtolm/pull/23)). |
+| Testing | CI compiled the project but did not run a unit test suite. | CI runs unit tests for FP16 conversion, quantization, tensor operations, sampling, and GGUF parsing. A separate Linux job repeats them under AddressSanitizer and UndefinedBehaviorSanitizer ([#33](https://github.com/krxshp/femtolm/pull/33), [workflow](.github/workflows/build.yml)). |
+| PicoClaw setup | The installer wrote a PicoClaw provider configuration that PicoClaw does not support. | The installer no longer writes that configuration ([#37](https://github.com/krxshp/femtolm/pull/37)). |
 
-<div align="center">
-  <img src="picolm.jpg" alt="PicoLM — Run a 1-billion parameter LLM on a $10 board" width="640">
-  <br><br>
-</div>
+## Get started
 
-PicoLM was built as the **local brain** for [PicoClaw](https://github.com/sipeed/picoclaw) — an ultra-lightweight AI assistant in Go that runs on $10 hardware. Together, they form a **fully offline AI agent** — no cloud, no API keys, no internet, no monthly bills.
-
-> **Every other LLM provider needs the internet. PicoLM doesn't.**
-
-<table align="center">
-  <tr align="center">
-    <td><b>The Hardware</b></td>
-    <td><b>The Architecture</b></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/sipeed/picoclaw/main/assets/licheervnano.png" alt="$9.90 LicheeRV Nano" width="360"></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/sipeed/picoclaw/main/assets/arch.jpg" alt="PicoClaw architecture — PicoLM sits in the LLM box" width="420"></td>
-  </tr>
-  <tr>
-    <td align="center"><em>$9.90 — that's the entire server</em></td>
-    <td align="center"><em>PicoLM powers the LLM box in PicoClaw's agent loop</em></td>
-  </tr>
-</table>
-
-### Why they're a perfect fit
-
-| | Cloud Provider (OpenAI, etc.) | PicoLM (Local) |
-|---|---|---|
-| **Cost** | Pay per token, forever | Free forever |
-| **Privacy** | Your data sent to servers | Everything stays on-device |
-| **Internet** | Required for every request | Not needed at all |
-| **Latency** | Network round-trip + inference | Inference only |
-| **Hardware** | Needs a $599 Mac Mini | Runs on a $10 board |
-| **Binary** | N/A | ~80KB single file |
-| **RAM** | N/A | 45 MB total |
-
-### How it works
-
-PicoClaw's agent loop spawns PicoLM as a subprocess. Messages come in from Telegram, Discord, or CLI — PicoClaw formats them into a chat template, pipes the prompt to `picolm` via stdin, and reads the response from stdout. When tools are needed, `--json` grammar mode guarantees valid JSON even from a 1B model.
-
-```
-Telegram / Discord / CLI
-        │
-        ▼
-   ┌──────────┐    stdin: prompt     ┌───────────┐
-   │ PicoClaw │ ──────────────────►  │  picolm   │
-   │   (Go)   │ ◄──────────────────  │   (C)     │
-   └──────────┘    stdout: response  │ + model   │
-        │                            └───────────┘
-        ▼                            45 MB RAM
-   User gets reply                   No internet
-```
-
-### Quick setup
+On Linux or macOS, install a C compiler and Make (build tools with `build-essential` on Debian or Ubuntu, or the Xcode Command Line Tools on macOS). Download and build:
 
 ```bash
-# 1. Build PicoLM
-cd picolm && make native    # or: make pi (Raspberry Pi)
-
-# 2. Download model (one-time, 638 MB)
-make model
-
-# 3. Build PicoClaw
-cd ../picoclaw && make deps && make build
-
-# 4. Configure (~/.picoclaw/config.json)
-```
-
-```json
-{
-  "agents": {
-    "defaults": {
-      "provider": "picolm",
-      "model": "picolm-local"
-    }
-  },
-  "providers": {
-    "picolm": {
-      "binary": "~/.picolm/bin/picolm",
-      "model": "~/.picolm/models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf",
-      "max_tokens": 256,
-      "threads": 4,
-      "template": "chatml"
-    }
-  }
-}
-```
-
-This `picolm` provider block is not a working PicoClaw setup. On 2026-12-31 the latest PicoClaw release was still `v0.3.1`, `gh search code picolm --repo sipeed/picoclaw` returned no hits, and [sipeed/picoclaw#499](https://github.com/sipeed/picoclaw/pull/499) is closed without a merge. Current PicoClaw docs describe `model_list` providers and do not list `picolm`. The exact PicoClaw v0.3.1 error text reported in upstream PicoLM PR 36 was not re-run here. Credit Ajay KP (`ajaykr0905`) for that upstream report.
-
-```bash
-# 5. Chat — fully offline!
-picoclaw agent -m "What is photosynthesis?"
-```
-
-Do not treat step 5 as working. PicoClaw does not currently load the `picolm` provider shown above. Run `picolm` directly until a real PicoClaw integration exists.
-
-### Or install everything in one line
-
-```bash
-curl -sSL https://raw.githubusercontent.com/RightNow-AI/picolm/main/install.sh | bash
-```
-
-### Performance on real hardware
-
-| Device | Price | Generation Speed | RAM Used |
-|--------|-------|-----------------|----------|
-| **Pi 5** (4-core) | $60 | ~10 tok/s | 45 MB |
-| **Pi 4** (4-core) | $35 | ~8 tok/s | 45 MB |
-| **Pi 3B+** | $25 | ~4 tok/s | 45 MB |
-| **Pi Zero 2W** | $15 | ~2 tok/s | 45 MB |
-| **LicheeRV Nano** | $10 | ~1 tok/s | 45 MB |
-
-### JSON tool calling
-
-PicoClaw automatically activates `--json` grammar mode when it needs structured output. This **guarantees syntactically valid JSON** even from a 1B parameter model — essential for reliable tool calling on tiny hardware:
-
-```bash
-picoclaw agent -m "Search for weather in Tokyo"
-# → PicoLM generates: {"tool_calls": [{"function": {"name": "web_search", "arguments": "{\"query\": \"weather Tokyo\"}"}}]}
-```
-
-> For the full PicoClaw documentation, see the [PicoClaw README](https://github.com/sipeed/picoclaw).
-
----
-
-## What is PicoLM?
-
-PicoLM is a **minimal, from-scratch LLM inference engine** written in ~2,500 lines of C11. It runs [TinyLlama 1.1B](https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0) (and other LLaMA-architecture models in GGUF format) on hardware that most inference frameworks won't even consider:
-
-- **Raspberry Pi Zero 2W** ($15, 512MB RAM, ARM Cortex-A53)
-- **Sipeed LicheeRV** ($12, 512MB RAM, RISC-V)
-- **Raspberry Pi 3/4/5** (1-8GB RAM, ARM NEON SIMD)
-- Any Linux/Windows/macOS x86-64 machine
-
-The model file (638MB) stays on disk. PicoLM **memory-maps** it and streams one layer at a time through RAM. Total runtime memory: **~45MB** including the FP16 KV cache.
-
-```
-                    ┌──────────────────────────────────────────┐
-   What goes        │         45 MB Runtime RAM                │
-   in RAM           │  ┌─────────┐ ┌──────────┐ ┌───────────┐  │
-                    │  │ Buffers │ │ FP16 KV  │ │ Tokenizer │  │
-                    │  │  1.2 MB │ │ Cache    │ │   4.5 MB  │  │
-                    │  │         │ │  ~40 MB  │ │           │  │
-                    │  └─────────┘ └──────────┘ └───────────┘  │
-                    └──────────────────────────────────────────┘
-
-                    ┌──────────────────────────────────────────┐
-   What stays       │        638 MB Model on Disk              │
-   on disk          │       (mmap — OS pages in layers         │
-   (via mmap)       │        as needed, ~1 at a time)          │
-                    └──────────────────────────────────────────┘
-```
-
----
-
-## Features
-
-| Feature | Description |
-|---------|-------------|
-| **GGUF Native** | Reads GGUF v2/v3 files directly — no conversion needed |
-| **K-Quant Support** | Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q8_0, Q4_0, F16, F32 |
-| **mmap Layer Streaming** | Model weights stay on disk; OS pages in one layer at a time |
-| **FP16 KV Cache** | Halves KV cache memory (44MB vs 88MB for 2048 context) |
-| **Flash Attention** | Online softmax — no O(seq_len) attention buffer needed |
-| **Pre-computed RoPE** | cos/sin lookup tables eliminate transcendentals from hot loop |
-| **SIMD Acceleration** | ARM NEON (Pi 3/4/5) and x86 SSE2 (Intel/AMD) auto-detected |
-| **Fused Dot Products** | Dequantize + dot-product in one pass — no intermediate buffer |
-| **Multi-threaded matmul** | Parallel matrix-vector multiply across CPU cores |
-| **Grammar-Constrained JSON** | `--json` flag forces valid JSON output (for tool calling) |
-| **KV Cache Persistence** | `--cache` saves/loads prompt state — skip prefill on re-runs |
-| **BPE Tokenizer** | Score-based byte-pair encoding, loaded from GGUF metadata |
-| **Top-p Sampling** | Temperature + nucleus sampling with configurable seed |
-| **Pipe-friendly** | Reads prompts from stdin: `echo "Hello" \| ./picolm model.gguf` |
-| **Zero Dependencies** | Only libc, libm, libpthread. No external libraries. |
-| **Cross-platform** | Linux, Windows (MSVC), macOS. ARM, x86-64, RISC-V. |
-
----
-
-## Quick Start
-
-### One-liner install (Raspberry Pi / Linux)
-
-```bash
-curl -sSL https://raw.githubusercontent.com/RightNow-AI/picolm/main/install.sh | bash
-```
-
-This will:
-1. Detect your platform (ARM64, ARMv7, x86-64)
-2. Install build dependencies (`gcc`, `make`, `curl`)
-3. Build PicoLM with optimal SIMD flags for your CPU
-4. Download TinyLlama 1.1B Q4_K_M (638 MB)
-5. Run a quick test
-6. Skip writing a PicoClaw `picolm` provider config, because that provider is not present
-7. Add `picolm` to your PATH
-
-### Build from source
-
-```bash
-git clone https://github.com/rightnow-ai/picolm.git
-cd picolm/picolm
-
-# Auto-detect CPU (enables SSE2/AVX on x86, NEON on ARM)
+git clone https://github.com/krxshp/femtolm.git
+cd femtolm/picolm
 make native
-
-# Download a model
-make model
-
-# Run it
-./picolm /opt/picolm/models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf \
-    -p "The meaning of life is" -n 100
 ```
 
-### Build on Windows (MSVC)
+The executable and the source directory keep the original name `picolm`.
 
-```cmd
-cd picolm
-build.bat
-picolm.exe model.gguf -p "Hello world" -n 50
-```
-
-### Platform-specific builds
+Download a model with curl. TinyLlama 1.1B Chat in Q4_K_M format is about 638 MB:
 
 ```bash
-make native      # x86/ARM auto-detect (recommended for local machine)
-make pi          # Raspberry Pi 3/4/5 (64-bit ARM + NEON SIMD)
-make pi-arm32    # Pi Zero / Pi 1 (32-bit ARM)
-make cross-pi    # Cross-compile for Pi from x86 (static binary)
-make riscv       # RISC-V (Sipeed LicheeRV, etc.)
-make static      # Static binary for single-file deployment
-make debug       # Debug build with symbols, no optimization
+make model MODEL_DIR="$HOME/femtolm-models"
+
+./picolm "$HOME/femtolm-models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf" \
+  -p "The capital of France is" -n 50
 ```
 
----
+`make native` optimizes for the CPU of the machine doing the build. For a portable build or another target:
+
+| Target | Command |
+| --- | --- |
+| Portable build | `make picolm` |
+| Static single binary | `make static` |
+| Raspberry Pi 3, 4, or 5 (64-bit ARM) | `make pi` |
+| Cross-compile for 64-bit ARM Linux | `make cross-pi` |
+| Cross-compile for 32-bit ARM (Pi Zero, Pi 1) | `make pi-arm32` |
+| Cross-compile for 64-bit RISC-V Linux | `make riscv` |
+| Debug build | `make debug` |
+
+On Windows, run these commands from the `picolm` directory. With MinGW:
+
+```bat
+mingw32-make native
+picolm.exe model.gguf -p "The capital of France is" -n 50
+```
+
+With an MSVC developer command prompt:
+
+```bat
+cl /O2 /W3 /Fe:picolm.exe picolm.c model.c tensor.c quant.c tokenizer.c sampler.c grammar.c
+```
 
 ## Usage
 
-```
-PicoLM — ultra-lightweight LLM inference engine
-
-Usage: picolm <model.gguf> [options]
-
-Generation options:
-  -p <prompt>    Input prompt (or pipe via stdin)
-  -n <int>       Max tokens to generate (default: 256)
-  -t <float>     Temperature (default: 0.8, 0=greedy)
-  -k <float>     Top-p / nucleus sampling (default: 0.9)
-  -s <int>       RNG seed (default: 42)
-  -c <int>       Context length override
-  -j <int>       Number of threads (default: 4)
-
-Advanced options:
-  --json         Grammar-constrained JSON output mode
-  --cache <file> KV cache file (saves/loads prompt state)
+```text
+picolm <model.gguf> [options]
 ```
 
-### Examples
-
-**Basic generation:**
-```bash
-./picolm model.gguf -p "Once upon a time" -n 200
-```
-
-**Greedy decoding (deterministic, temperature=0):**
-```bash
-./picolm model.gguf -p "The capital of France is" -n 20 -t 0
-# Output: Paris. It is the largest city in France and...
-```
-
-**Chat with TinyLlama (ChatML format):**
-```bash
-./picolm model.gguf -n 200 -t 0.7 -p "<|user|>
-What is photosynthesis?</s>
-<|assistant|>
-"
-```
-
-**Force JSON output (for tool calling / structured data):**
-```bash
-./picolm model.gguf --json -t 0.3 -n 100 -p "<|user|>
-Return the current time as JSON.</s>
-<|assistant|>
-"
-# Output: {"time": "12:00 PM"}
-```
-
-**Pipe from stdin:**
-```bash
-echo "Explain quantum computing in one sentence" | ./picolm model.gguf -n 50
-```
-
-**KV cache — skip repeated prefill:**
-```bash
-# First run: processes prompt + saves cache
-./picolm model.gguf --cache prompt.kvc -p "Long system prompt here..." -n 50
-
-# Second run: loads cache, skips prompt prefill (74% faster)
-./picolm model.gguf --cache prompt.kvc -p "Long system prompt here..." -n 50
-# Output: "Skipping 25 cached prompt tokens"
-```
-
-**Multi-threaded on a Pi 4 (4 cores):**
-```bash
-./picolm model.gguf -p "Hello" -n 100 -j 4
-```
-
----
-
-## Performance
-
-Measured on TinyLlama 1.1B Q4_K_M (638 MB model):
-
-| Metric | x86-64 (8 threads) | Pi 4 (4 cores, NEON) | Pi Zero 2W |
-|--------|--------------------|-----------------------|------------|
-| **Prefill** | ~11 tok/s | ~6 tok/s | ~1.5 tok/s |
-| **Generation** | ~13 tok/s | ~8 tok/s* | ~2 tok/s* |
-| **Runtime RAM** | 45 MB | 45 MB | 45 MB |
-| **First token** | ~2.3s | ~4s | ~16s |
-| **Binary size** | ~80 KB | ~70 KB | ~65 KB |
-
-*\*Estimated with NEON SIMD enabled. Actual numbers depend on SD card speed and thermal throttling.*
-
-### What makes it fast
-
-```
- Raw C inference          ████████████░░░░░░░░  13.5 tok/s  (baseline: 1.6)
- + Fused dot products     ████████████████░░░░  (eliminate dequant buffer)
- + Multi-threaded matmul  █████████████████░░░  (4-8 cores in parallel)
- + FP16 KV cache          █████████████████░░░  (halve memory bandwidth)
- + Pre-computed RoPE      ██████████████████░░  (no sin/cos in hot loop)
- + Flash attention        ██████████████████░░  (no O(n) attention alloc)
- + NEON/SSE2 SIMD         ███████████████████░  (4-wide vector ops)
- + KV cache persistence   ████████████████████  (skip prefill entirely)
-```
-
----
-
-## Architecture
-
-```
-                          ┌─────────────────────────────────┐
-                          │           picolm.c              │
-                          │     CLI + Generation Loop       │
-                          └──────┬──────────────┬───────────┘
-                                 │              │
-                    ┌────────────┘              └────────────┐
-                    │                                        │
-           ┌────────┴────────┐                    ┌──────────┴──────────┐
-           │    model.h/c    │                    │    sampler.h/c      │
-           │  GGUF Parser    │                    │  Temperature +      │
-           │  mmap Layer     │                    │  Top-p Sampling     │
-           │  Streaming      │                    └──────────┬──────────┘
-           │  Forward Pass   │                               │
-           │  KV Cache I/O   │                    ┌──────────┴──────────┐
-           └───┬────────┬────┘                    │    grammar.h/c      │
-               │        │                         │  JSON Constraint    │
-      ┌────────┘        └───────┐                 │  Logit Masking      │
-      │                         │                 └─────────────────────┘
-┌─────┴──────┐          ┌───────┴────────┐
-│ tensor.h/c │          │ tokenizer.h/c  │
-│ matmul     │          │ BPE Encode     │
-│ rmsnorm    │          │ Decode         │
-│ softmax    │          │ Vocab Lookup   │
-│ rope       │          └────────────────┘
-│ silu       │
-│ threading  │
-└─────┬──────┘
-      │
-┌─────┴──────┐
-│  quant.h/c │
-│ Q4_K, Q6_K │
-│ Q3_K, Q2_K │
-│ FP16, F32  │
-│ NEON + SSE │
-│ Fused Dots │
-└────────────┘
-```
-
-### The LLaMA Forward Pass (what happens for each token)
-
-```
-Input Token
-    │
-    ▼
-┌───────────────┐
-│ Embedding     │  Dequantize row from token_embd → x[2048]
-│ Lookup        │
-└───────┬───────┘
-        │
-        ▼
-┌───────────────┐  ×22 layers
-│ RMSNorm       │─────────────────────────────────────────┐
-│               │                                         │
-│ Q = xb @ Wq   │  Matrix-vector multiply (quantized)     │
-│ K = xb @ Wk   │  Store K,V in FP16 KV cache             │
-│ V = xb @ Wv   │                                         │
-│               │                                         │
-│ RoPE(Q, K)    │  Rotary position encoding (table lookup)│
-│               │                                         │
-│ Attention     │  Flash attention with online softmax    │
-│ (GQA 32→4)    │  Grouped-query: 32 Q heads, 4 KV heads  │
-│               │                                         │
-│ x += Out@Wo   │  Output projection + residual           │
-│               │                                         │
-│ RMSNorm       │                                         │
-│               │                                         │
-│ SwiGLU FFN    │  gate=SiLU(xb@Wg), up=xb@Wu             │
-│               │  x += (gate*up) @ Wd                    │
-└───────┬───────┘─────────────────────────────────────────┘
-        │
-        ▼
-┌───────────────┐
-│ Final RMSNorm │
-│ x @ W_output  │─→ logits[32000]
-└───────┬───────┘
-        │
-        ▼
-┌───────────────┐
-│ Grammar Mask  │  (if --json: force valid JSON structure)
-│ Sample Token  │  temperature → softmax → top-p → pick
-└───────────────┘
-```
-
----
-
-## Memory Budget
-
-For TinyLlama 1.1B Q4_K_M with 2048 context length:
-
-| Component | Size | Notes |
-|-----------|------|-------|
-| FP16 KV cache | ~40 MB | 22 layers x 2 x 2048 x 256 x 2 bytes |
-| Tokenizer | ~4.5 MB | 32K vocab strings + scores + sorted index |
-| Activation buffers | ~0.14 MB | x, xb, xb2, q, hb, hb2 |
-| Logits buffer | ~0.12 MB | 32000 x 4 bytes |
-| Dequant scratch | ~0.02 MB | Max(n_embd, n_ffn) floats |
-| Norm weights (pre-dequant) | ~0.35 MB | 45 norm vectors x 2048 x 4 bytes |
-| RoPE tables | ~0.03 MB | cos + sin x 2048 x 32 entries |
-| **Total runtime** | **~45 MB** | |
-| | | |
-| Model file (on disk) | 638 MB | Memory-mapped, ~1 layer in RAM at a time |
-
-With 512 context (for constrained devices):
-
-| Component | Size |
-|-----------|------|
-| FP16 KV cache | ~10 MB |
-| Everything else | ~5 MB |
-| **Total** | **~15 MB** |
-
----
-
-## Optimizations Deep-Dive
-
-PicoLM implements 9 optimizations that brought generation speed from **1.6 tok/s to 13.5 tok/s** on x86, with even larger gains expected on ARM with NEON:
-
-### 1. ARM NEON SIMD
-
-4-wide float vector operations for all hot paths. Example: dequantizing Q4_K nibbles with `vmovl_u8` → `vmovl_u16` → `vcvtq_f32_u32`, and RoPE with interleaved `vld2q_f32` / `vst2q_f32`.
-
-### 2. x86 SSE2 SIMD
-
-Auto-detected on Intel/AMD. 4-wide `__m128` operations for dot products, RMSNorm, and vector operations.
-
-### 3. FP16 KV Cache
-
-Key and value vectors stored as 16-bit floats instead of 32-bit. Halves KV cache memory from ~88MB to ~44MB. Conversion uses software `fp32_to_fp16()` / `fp16_to_fp32()` — no hardware FP16 support required.
-
-### 4. Pre-computed RoPE Tables
-
-Sine and cosine values for all positions computed once at model load. The forward pass does a table lookup instead of calling `sinf()` / `cosf()` / `powf()` 64 times per token.
-
-### 5. Flash Attention (Online Softmax)
-
-Single-pass attention with running maximum rescaling. Eliminates the `O(seq_len)` attention score buffer — critical for long contexts on memory-constrained devices.
-
-### 6. Fused Dequantize + Dot Product
-
-`vec_dot_q4_K_f32()` dequantizes and accumulates in one pass. No intermediate float buffer for the weight row. Reduces memory traffic by ~50% for matmul.
-
-### 7. Multi-threaded Matrix Multiply
-
-`matmul()` distributes output rows across threads using pthreads. Each thread processes its chunk independently with fused dot products. Scales linearly up to ~8 cores.
-
-### 8. Grammar-Constrained JSON
-
-The `--json` mode pre-analyzes every token in the vocabulary at load time (brace delta, bracket delta, quote parity). During generation, it masks logits to guarantee syntactically valid JSON — essential for tool-calling with small models.
-
-### 9. KV Cache Persistence
-
-`--cache file.kvc` saves the FP16 KV cache state after prompt processing. On the next run with the same prompt, it loads the cache and skips prefill entirely. **74% latency reduction** for repeated system prompts.
-
----
-
-## Supported Models
-
-PicoLM supports any LLaMA-architecture model in GGUF format:
-
-| Model | Parameters | GGUF Size (Q4_K_M) | RAM Needed |
-|-------|-----------|---------------------|------------|
-| **TinyLlama 1.1B** | 1.1B | 638 MB | ~45 MB |
-| **Llama 2 7B** | 7B | 4.1 GB | ~200 MB |
-| **Phi-2** | 2.7B | 1.6 GB | ~90 MB |
-
-> **Recommended for embedded:** TinyLlama 1.1B Q4_K_M — fits comfortably on devices with 256MB+ RAM.
-
-### Supported quantization formats
-
-`Q2_K` `Q3_K` `Q4_K` `Q4_0` `Q5_K` `Q6_K` `Q8_0` `F16` `F32`
-
----
-
-## File Structure
-
-```
-PicoLM/
-├── README.md              ← you are here
-├── BLOG.md                ← technical deep-dive blog post
-├── install.sh             ← one-liner Pi installer
-│
-├── picolm/                ← the inference engine (pure C)
-│   ├── picolm.c           ← CLI entry point, generation loop (273 lines)
-│   ├── model.h/c          ← GGUF parser, mmap, forward pass (146 + 833 lines)
-│   ├── tensor.h/c         ← matmul, rmsnorm, softmax, rope (44 + 298 lines)
-│   ├── quant.h/c          ← dequantization, SIMD kernels (140 + 534 lines)
-│   ├── tokenizer.h/c      ← BPE tokenizer (32 + ~200 lines)
-│   ├── sampler.h/c        ← temperature + top-p sampling (19 + ~100 lines)
-│   ├── grammar.h/c        ← JSON grammar constraints (64 + 175 lines)
-│   ├── Makefile           ← build targets for all platforms
-│   └── build.bat          ← Windows MSVC build script
-│
-└── tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf  ← model file (638 MB, not in git)
-```
-
-**Total C source: ~2,500 lines.** That's the entire inference engine — GGUF parsing, mmap, dequantization, matrix math, attention, tokenization, sampling, and grammar constraints.
-
----
-
-## How It Works
-
-### The mmap trick
-
-Traditional inference engines load the entire model into RAM. PicoLM doesn't. Instead:
-
-1. The model file is **memory-mapped** (`mmap` on Linux/macOS, `MapViewOfFile` on Windows)
-2. Weight pointers point directly into the mapped file — no copying
-3. During the forward pass, each layer's weights are accessed sequentially
-4. The OS automatically pages in the needed weights and evicts old ones
-5. `madvise(MADV_SEQUENTIAL)` hints the access pattern to the kernel
-
-**Result:** A 638MB model runs on a device with 256MB RAM. Only ~30MB of the model is in physical memory at any time.
-
-### Quantization
-
-Weights are stored in 4-bit quantized format (Q4_K_M). For TinyLlama:
-- **Original:** 1.1B parameters x 4 bytes = 4.4 GB
-- **Q4_K:** 1.1B parameters x ~0.56 bytes = 638 MB
-- **Quality loss:** Minimal — Q4_K preserves 6-bit scales per 32-weight sub-block
-
-### Grouped-Query Attention (GQA)
-
-TinyLlama uses 32 query heads but only 4 key/value heads. Each KV head is shared by 8 query heads. This reduces KV cache size by 8x compared to full multi-head attention.
-
----
-
-## Building & Testing
-
-### Prerequisites
-
-| Platform | Requirements |
-|----------|-------------|
-| **Linux/Pi** | `gcc`, `make` (install via `apt install build-essential`) |
-| **macOS** | Xcode Command Line Tools (`xcode-select --install`) |
-| **Windows** | Visual Studio Build Tools (cl.exe) |
-
-### Verify your build
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `-p <prompt>` | Prompt text. Omit it to read the prompt from stdin. | None |
+| `-n <int>` | Maximum number of generated tokens | `256` |
+| `-t <float>` | Sampling temperature. Use `0` for greedy decoding. | `0.8` |
+| `-k <float>` | Top-p nucleus sampling threshold | `0.9` |
+| `-s <int>` | Random seed | `42` |
+| `-c <int>` | Context length override | Model context |
+| `-j <int>` | Number of threads | `4` |
+| `--json` | Constrain generated tokens to produce a JSON object | Off |
+| `--cache <file>` | Save and reuse the prompt's KV cache | Off |
+
+### Pipe a prompt
 
 ```bash
-# Build
-make native
-
-# Test with greedy decoding (deterministic output)
-./picolm model.gguf -p "The capital of France is" -n 20 -t 0
-# Expected: "Paris. It is the largest city in France..."
-
-# Test JSON mode
-./picolm model.gguf --json -p "Return JSON with name and age" -n 50 -t 0.3
-# Expected: valid JSON like {"name": "...", "age": ...}
-
-# Test KV cache
-./picolm model.gguf --cache test.kvc -p "Hello" -n 10 -t 0
-./picolm model.gguf --cache test.kvc -p "Hello" -n 10 -t 0
-# Second run should say "Skipping N cached prompt tokens"
+echo "Write a short description of the ocean:" | ./picolm model.gguf -n 100
 ```
 
-### Memory verification
+Generated text goes to stdout. Loading messages, timing, and memory statistics go to stderr, so a script can capture the generated text separately.
 
-PicoLM prints memory stats to stderr:
+### Generate JSON
 
+```bash
+./picolm model.gguf --json -t 0.3 -n 80 \
+  -p 'Write a JSON object describing a person named Alice from Toronto:'
 ```
-Memory: 1.17 MB runtime state (FP16 KV cache separate)
+
+### Reuse a prompt
+
+```bash
+./picolm model.gguf -c 1024 --cache prompt.kv -p "Summarize the following notes: ..." -n 100
 ```
 
-Total = runtime state + FP16 KV cache. For TinyLlama with 2048 context: ~45 MB.
+The second run reuses the saved state if the cached tokens match the beginning of the new prompt.
 
----
+### Call FemtoLM from a program or agent
 
-## FAQ
+Any program that can launch a subprocess can use FemtoLM as a local text generator. For example, in Python:
 
-**Q: Can this run Llama 2 7B?**
-A: Yes, if you have enough RAM for the KV cache (~1.4 GB for 7B with 4096 context). The model file stays on disk via mmap. On a Pi 4 with 4GB RAM, it works but is slow (~1-2 tok/s).
+```python
+import subprocess
 
-**Q: Why not use llama.cpp?**
-A: llama.cpp is excellent but requires ~200MB+ for the runtime on small models, has complex build dependencies, and targets desktop/server use cases. PicoLM is purpose-built for embedded: 45MB RAM, 80KB binary, zero dependencies.
+result = subprocess.run(
+    ["./picolm", "model.gguf", "--json", "-n", "80"],
+    input='{"city": "Paris", "country": "France"}
+{"city": "Rome", "country":',
+    text=True,
+    capture_output=True,
+    check=True,
+)
+print(result.stdout)
+```
 
-**Q: Is the output quality good?**
-A: TinyLlama 1.1B is a small model — it handles simple tasks (Q&A, summarization, basic reasoning, JSON generation) well. It won't match GPT-4, but it runs on a $10 board with no internet. For structured output, the `--json` grammar mode guarantees valid JSON regardless of model quality.
+An agent such as [PicoClaw](https://github.com/sipeed/picoclaw) can use the same command through shell or subprocess access. PicoClaw does not currently have a built-in `picolm` provider, so FemtoLM cannot be selected as a native model provider there.
 
-**Q: What about GPU acceleration?**
-A: PicoLM is CPU-only by design. The target hardware ($10-15 boards) doesn't have GPUs. On x86/ARM CPUs, SIMD (NEON/SSE2) provides meaningful speedup.
+### Models and memory
 
-**Q: Can I use a different model?**
-A: Any LLaMA-architecture GGUF model works. Download from [HuggingFace](https://huggingface.co/models?search=gguf) and point PicoLM at it. Recommended quantizations: Q4_K_M (best quality/size balance) or Q2_K (smallest, lower quality).
+Use LLaMA-architecture GGUF v2 or v3 models. The dequantization code supports F32, F16, Q4_0, Q8_0, Q2_K, Q3_K, Q4_K, and Q6_K tensors. Q4_K and Q6_K also have fused dot-product kernels.
 
----
+FemtoLM maps the model file into memory and lets the operating system page weights in as needed. It preallocates its working buffers and stores the KV cache as FP16. The memory figure printed at exit covers the allocated runtime state and does not include mapped model weights, so total memory use is higher. Lowering the context length with `-c` reduces the size of the KV cache.
+
+## Goals
+
+- Keep the core small enough to read, audit, and adapt, with no external dependencies.
+- Make every change testable, comparing optimized kernels against simple reference implementations.
+- Publish reproducible measurements of speed, memory, and power on real boards.
+- Run on progressively smaller devices while staying within their memory limits.
 
 ## Roadmap
 
-- [ ] AVX2/AVX-512 kernels for x86 (2-4x generation speed on modern CPUs)
-- [ ] Speculative decoding with a draft model
-- [ ] Context sliding window (infinite generation beyond max_seq_len)
-- [ ] Weight pruning for further memory reduction
-- [ ] Continuous batching for server mode
-- [ ] Mistral / Phi architecture support
+The open issues track the next steps:
 
----
+- Set up a Raspberry Pi 5 test environment and record its hardware details ([#19](https://github.com/krxshp/femtolm/issues/19)).
+- Run and measure a full TinyLlama 1.1B model on FemtoLM ([#20](https://github.com/krxshp/femtolm/issues/20)). The automated tests currently use small synthetic inputs.
 
-## Technical Blog
+After that baseline, the planned direction is:
 
-For a detailed writeup of the optimization journey (with code snippets and war stories), see [**BLOG.md**](BLOG.md).
+1. **Benchmarks:** compare FemtoLM with the original PicoLM and llama.cpp using identical models and settings, reporting heap memory, mapped weights, and peak process memory separately.
+2. **Kernels:** validate the ARM NEON paths on hardware and profile opportunities for RISC-V.
+3. **Low-memory inference:** improve how weights are read from storage on low-RAM Linux boards.
+4. **Integrations:** evaluate a subprocess adapter or an optional local HTTP server for agents such as PicoClaw.
+5. **Experimental ports:** explore microcontrollers such as the ESP32-S3 and ESP32-P4 with smaller models, and consider FPGA offload if profiling shows a clear benefit.
 
----
+## Contributing
 
-## License
+Run the unit tests from the `picolm` directory. They do not require a model download:
 
-MIT License. See [LICENSE](LICENSE) for details.
+```bash
+make test
 
----
+# On an x86-64 CPU with AVX2 and FMA
+make test_quant_avx2 && ./test_quant_avx2
+```
 
-<p align="center">
-  <strong>PicoLM</strong> — because intelligence shouldn't require a data center.
-</p>
+CI builds for Linux x86-64, Linux ARM64, Linux RISC-V 64, macOS, and Windows.
+
+| File | Purpose |
+| --- | --- |
+| [`picolm/picolm.c`](picolm/picolm.c) | Command-line interface and generation loop |
+| [`picolm/model.c`](picolm/model.c) | GGUF loading, forward pass, and KV cache storage |
+| [`picolm/tensor.c`](picolm/tensor.c) | Multithreaded matrix multiplication and tensor operations |
+| [`picolm/quant.c`](picolm/quant.c) | Quantization formats and dot-product kernels |
+| [`picolm/tokenizer.c`](picolm/tokenizer.c) | Text encoding and decoding |
+| [`picolm/sampler.c`](picolm/sampler.c) | Greedy and probabilistic token sampling |
+| [`picolm/grammar.c`](picolm/grammar.c) | JSON output constraints |
+
+Open an [issue](https://github.com/krxshp/femtolm/issues) to report a bug or propose a change. Send pull requests to `dev`; changes then move through `beta` to `main`. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+
+FemtoLM is available under the [MIT License](LICENSE).
+
+## Credits
+
+FemtoLM builds on [PicoLM](https://github.com/RightNow-AI/picolm), originally created by [RightNow-AI](https://github.com/RightNow-AI) and its contributors, used under the MIT License. See [NOTICE](NOTICE) for the original attribution. Several FemtoLM changes build on patches proposed by Ajay KP and on the [AVX2 kernels](https://github.com/RightNow-AI/picolm/pull/34) proposed by Kevin Giannandrea.
