@@ -73,13 +73,18 @@ model:
 
 # --- Unit tests ---
 TEST_FP16 = test_fp16
+TEST_QUANT = test_quant
 test_fp16: tests/test_fp16.c quant.c quant.h
 	$(CC) $(CFLAGS) -I. -o $(TEST_FP16) tests/test_fp16.c quant.c -lm
 
-test: test_fp16
+test_quant: tests/test_quant.c quant.c quant.h
+	$(CC) $(CFLAGS) -I. -o $(TEST_QUANT) tests/test_quant.c quant.c -lm
+
+test: test_fp16 test_quant
 	./$(TEST_FP16)
+	./$(TEST_QUANT)
 
 clean:
-	rm -f $(TARGET) $(TARGET).exe $(TEST_FP16) $(TEST_FP16).exe *.obj *.o tests/*.o
+	rm -f $(TARGET) $(TARGET).exe $(TEST_FP16) $(TEST_FP16).exe $(TEST_QUANT) $(TEST_QUANT).exe *.obj *.o tests/*.o
 
-.PHONY: native static pi pi-arm32 cross-pi riscv cross-riscv debug install model test test_fp16 clean
+.PHONY: native static pi pi-arm32 cross-pi riscv cross-riscv debug install model test test_fp16 test_quant clean
