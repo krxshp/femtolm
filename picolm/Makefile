@@ -98,6 +98,6 @@ test: test_fp16 test_quant test_tensor test_parser
 	./$(TEST_PARSER)
 
 clean:
-	rm -f $(TARGET) $(TARGET).exe $(TEST_FP16) $(TEST_FP16).exe $(TEST_QUANT) $(TEST_QUANT).exe test_quant_avx2 test_quant_avx2.exe $(TEST_TENSOR) $(TEST_TENSOR).exe $(TEST_PARSER) $(TEST_PARSER).exe *.obj *.o tests/*.o femtolm_bad_magic.gguf femtolm_trunc.gguf femtolm_trunc_counts.gguf femtolm_zero_heads.gguf femtolm_many_layers.gguf
+	rm -f $(TARGET) $(TARGET).exe $(TEST_FP16) $(TEST_FP16).exe $(TEST_QUANT) $(TEST_QUANT).exe test_quant_avx2 test_quant_avx2.exe $(TEST_TENSOR) $(TEST_TENSOR).exe $(TEST_PARSER) $(TEST_PARSER).exe *.obj *.o tests/*.o femtolm_bad_magic.gguf femtolm_trunc.gguf femtolm_trunc_counts.gguf femtolm_zero_heads.gguf femtolm_many_layers.gguf femtolm_large_head.gguf
 
 .PHONY: native static pi pi-arm32 cross-pi riscv cross-riscv debug install model test test_fp16 test_quant test_quant_avx2 test_tensor test_parser clean

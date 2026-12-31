@@ -127,6 +127,15 @@ static void test_too_many_layers(void) {
     remove(path);
 }
 
+static void test_large_head_dim(void) {
+    const char *path = "femtolm_large_head.gguf";
+    expect_true(write_dims_gguf(path, 512, 1, 2) == 0, "write large head_dim");
+    model_t m;
+    int rc = model_load(&m, path, 0);
+    expect_true(rc != 0, "head_dim over 256 fails");
+    remove(path);
+}
+
 int main(void) {
     test_missing_file();
     test_bad_magic();
@@ -134,6 +143,7 @@ int main(void) {
     test_truncated_counts();
     test_zero_heads();
     test_too_many_layers();
+    test_large_head_dim();
     if (g_fails) {
         fprintf(stderr, "%d parser tests failed\n", g_fails);
         return 1;
