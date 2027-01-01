@@ -136,6 +136,45 @@ static void test_large_head_dim(void) {
     remove(path);
 }
 
+/* Supply the three F32 norm rows read during initialization. No forward pass. */
+static void test_kv_heads(int kv_heads, int expected) {
+    const char *path = "femtolm_kv_heads.gguf";
+    const char *names[] = {
+        "blk.0.attn_norm.weight", "blk.0.ffn_norm.weight", "output_norm.weight"
+    };
+    unsigned char buf[1024] = { 'G', 'G', 'U', 'F' };
+    unsigned char *p = buf + 4;
+    put_u32(&p, 3);
+    put_u64(&p, 3);
+    put_u64(&p, kv_heads < 0 ? 4 : 5);
+    put_kv_u32(&p, "llama.embedding_length", 16);
+    put_kv_u32(&p, "llama.attention.head_count", 8);
+    put_kv_u32(&p, "llama.block_count", 1);
+    put_kv_u32(&p, "llama.feed_forward_length", 32);
+    if (kv_heads >= 0)
+        put_kv_u32(&p, "llama.attention.head_count_kv", (unsigned)kv_heads);
+    for (int i = 0; i < 3; i++) {
+        put_str(&p, names[i]);
+        put_u32(&p, 1);
+        put_u64(&p, 16);
+        put_u32(&p, 0); /* F32 */
+        put_u64(&p, i * 16 * sizeof(float));
+    }
+    expect_true(write_file(path, buf, sizeof(buf)) == 0, "write KV head fixture");
+    model_t m;
+    int rc = model_load(&m, path, 4);
+    if ((expected > 0) != (rc == 0)) {
+        fprintf(stderr, "FAIL: unexpected load result for head_count_kv=%d\n", kv_heads);
+        g_fails++;
+    }
+    if (rc == 0) {
+        if (expected > 0)
+            expect_true(m.config.n_kv_heads == expected, "resolved KV head count");
+        model_free(&m);
+    }
+    remove(path);
+}
+
 int main(void) {
     test_missing_file();
     test_bad_magic();
@@ -144,6 +183,13 @@ int main(void) {
     test_zero_heads();
     test_too_many_layers();
     test_large_head_dim();
+    test_kv_heads(-1, 8); /* omitted */
+    test_kv_heads(8, 8);
+    test_kv_heads(2, 2);
+    test_kv_heads(1, 1);
+    test_kv_heads(0, 0); /* explicit zero */
+    test_kv_heads(3, 0);
+    test_kv_heads(9, 0);
     if (g_fails) {
         fprintf(stderr, "%d parser tests failed\n", g_fails);
         return 1;
