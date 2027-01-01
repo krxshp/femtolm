@@ -274,6 +274,7 @@ static int parse_gguf(model_t *m, int max_seq_len) {
     m->tok_bos_id = 1;
     m->tok_eos_id = 2;
 
+    int has_kv_heads = 0;
     for (uint64_t i = 0; i < n_metadata; i++) {
         if (r.error) break;
         gguf_str_t key = read_gguf_string(&r);
@@ -286,6 +287,7 @@ static int parse_gguf(model_t *m, int max_seq_len) {
         } else if (str_eq(key, "llama.attention.head_count")) {
             int dummy; cfg->n_heads = (int)skip_meta_value(&r, vtype, &dummy);
         } else if (str_eq(key, "llama.attention.head_count_kv")) {
+            has_kv_heads = 1;
             int dummy; cfg->n_kv_heads = (int)skip_meta_value(&r, vtype, &dummy);
         } else if (str_eq(key, "llama.block_count")) {
             int dummy; cfg->n_layers = (int)skip_meta_value(&r, vtype, &dummy);
@@ -353,7 +355,7 @@ static int parse_gguf(model_t *m, int max_seq_len) {
         cfg->max_seq_len = max_seq_len;
     }
     /* GGUF: missing llama.attention.head_count_kv means one KV head per query head. */
-    if (cfg->n_kv_heads == 0) {
+    if (!has_kv_heads) {
         cfg->n_kv_heads = cfg->n_heads;
     }
     if (cfg->n_heads <= 0 || cfg->n_embd <= 0 || cfg->n_kv_heads <= 0) {
@@ -362,6 +364,11 @@ static int parse_gguf(model_t *m, int max_seq_len) {
     }
     if (cfg->n_layers <= 0 || cfg->n_layers > MAX_LAYERS) {
         fprintf(stderr, "GGUF layer count %d is outside 1..%d\n", cfg->n_layers, MAX_LAYERS);
+        return -1;
+    }
+    /* Forward maps each equal-sized group of query heads to one KV head. */
+    if (cfg->n_heads % cfg->n_kv_heads != 0) {
+        fprintf(stderr, "GGUF n_heads is not divisible by n_kv_heads\n");
         return -1;
     }
     if (cfg->n_embd % cfg->n_heads != 0) {
